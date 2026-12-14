@@ -184,7 +184,7 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
                     if (gradientMode < 1.5)
                         gradientValue = distance(P, _WC_GradientParams.xyz);
                     else if (gradientMode < 2.5)
-                        gradientValue = Luminance(caustics);
+                        gradientValue = dot(caustics, float3(0.2126, 0.7152, 0.0722)); // luminance
                     else
                         gradientValue = d;
                     float g = saturate(gradientValue / _WC_GradientParams.w);
