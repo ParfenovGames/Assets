@@ -220,7 +220,7 @@ namespace ParfenovGames.WaterCaustics
             }
 
             bool shadows = v.useShadows && light.type == LightType.Directional && light.shadows != LightShadows.None;
-            Vector3 center = v.transform.position;
+            Vector3 center = v.PatternOriginPosition;
 
             block.SetMatrix(s_WorldToBox, v.transform.worldToLocalMatrix);
             block.SetVector(s_Params0, new Vector4(v.WaterHeight, (float)v.mode, v.tileSize, v.contrast));

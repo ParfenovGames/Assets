@@ -18,6 +18,8 @@ namespace ParfenovGames.WaterCaustics
     {
         public const string ShaderName = "Hidden/ParfenovGames/WaterCausticsGenerator";
         public static readonly int GlobalTextureId = Shader.PropertyToID("_WaterCausticsTexture");
+        public static readonly int GlobalWavesId = Shader.PropertyToID("_WaterCausticsWaves");
+        public static readonly int GlobalWaveCountId = Shader.PropertyToID("_WaterCausticsWaveCount");
 
         const int k_MaxWaves = 64;
 
@@ -212,6 +214,9 @@ namespace ParfenovGames.WaterCaustics
             Graphics.ExecuteCommandBuffer(m_Cmd);
 
             Shader.SetGlobalTexture(GlobalTextureId, m_Texture);
+            // Same waves for Water Caustics Surface: ripples move in sync with the caustics.
+            Shader.SetGlobalVectorArray(GlobalWavesId, m_WavesNow);
+            Shader.SetGlobalFloat(GlobalWaveCountId, m_ActiveWaves);
         }
 
         void Draw(int pass, float passFocus, int size, int vertexCount)

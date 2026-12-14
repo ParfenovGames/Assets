@@ -84,6 +84,9 @@ namespace ParfenovGames.WaterCaustics
         [Tooltip("Custom caustics texture (Repeat wrap, mip maps). Empty: the active Water Caustics Generator.")]
         public Texture texture;
 
+        [Tooltip("Point the pattern is anchored to. Give several volumes (and the Water Caustics Surface) the same origin so their patterns line up. Empty: centre of this volume.")]
+        public Transform patternOrigin;
+
         [Tooltip("World size of one texture tile at the water surface, metres.")]
         [Min(0.01f)] public float tileSize = 3f;
 
@@ -167,6 +170,8 @@ namespace ParfenovGames.WaterCaustics
                 return m_GradientTexture;
             }
         }
+
+        public Vector3 PatternOriginPosition => patternOrigin != null ? patternOrigin.position : transform.position;
 
         public Vector3 GradientCenterPosition => gradientCenter != null ? gradientCenter.position : transform.position;
 

@@ -161,7 +161,12 @@ namespace ParfenovGames.WaterCaustics.Editor
             var lit = Shader.Find("Universal Render Pipeline/Lit");
             var wallMat = MakeMaterial(lit, "Wall", new Color(0.55f, 0.52f, 0.47f), 0.2f);
             var floorMat = MakeMaterial(lit, "Floor", new Color(0.22f, 0.2f, 0.18f), 0.45f);
-            var waterMat = MakeMaterial(lit, "Water", new Color(0.008f, 0.009f, 0.01f), 0.97f);
+            var poolMat = MakeMaterial(lit, "Pool Tiles", new Color(0.42f, 0.45f, 0.44f), 0.5f);
+            var waterMat = new Material(Shader.Find("ParfenovGames/Water Caustics Surface")) { name = "Water" };
+            waterMat.SetColor("_ShallowColor", new Color(0.05f, 0.11f, 0.11f));
+            waterMat.SetColor("_DeepColor", new Color(0.004f, 0.008f, 0.01f));
+            waterMat.SetFloat("_Density", 0.9f);
+            waterMat.SetFloat("_NormalStrength", 0.06f);
             var furnitureMat = MakeMaterial(lit, "Furniture", new Color(0.03f, 0.028f, 0.026f), 0.35f);
 
             var root = new GameObject("Amber Room").transform;
@@ -177,7 +182,23 @@ namespace ParfenovGames.WaterCaustics.Editor
             Box(root, "Floor Back", new Vector3(0f, -0.1f, 5.75f), new Vector3(14f, 0.2f, 0.5f), floorMat);
             Box(root, "Floor Left", new Vector3(-6.5f, -0.1f, 3f), new Vector3(1f, 0.2f, 5f), floorMat);
             Box(root, "Floor Right", new Vector3(6.5f, -0.1f, 3f), new Vector3(1f, 0.2f, 5f), floorMat);
-            var water = Box(root, "Pool Water", new Vector3(0f, -0.575f, 3f), new Vector3(12f, 0.85f, 5f), waterMat);
+
+            // Pool basin, 1.2 m deep, and the water surface (transparent: the lit bottom shows through).
+            Box(root, "Pool Bottom", new Vector3(0f, -1.3f, 3f), new Vector3(12.4f, 0.2f, 5.4f), poolMat);
+            Box(root, "Pool Wall Front", new Vector3(0f, -0.6f, 0.4f), new Vector3(12.4f, 1.2f, 0.2f), poolMat);
+            Box(root, "Pool Wall Back", new Vector3(0f, -0.6f, 5.6f), new Vector3(12.4f, 1.2f, 0.2f), poolMat);
+            Box(root, "Pool Wall Left", new Vector3(-6.1f, -0.6f, 3f), new Vector3(0.2f, 1.2f, 5f), poolMat);
+            Box(root, "Pool Wall Right", new Vector3(6.1f, -0.6f, 3f), new Vector3(0.2f, 1.2f, 5f), poolMat);
+
+            var water = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            water.name = "Pool Water";
+            Object.DestroyImmediate(water.GetComponent<Collider>());
+            water.transform.SetParent(root, false);
+            water.transform.SetLocalPositionAndRotation(new Vector3(0f, -0.15f, 3f), Quaternion.Euler(90f, 0f, 0f));
+            water.transform.localScale = new Vector3(12f, 5f, 1f);
+            var waterRenderer = water.GetComponent<Renderer>();
+            waterRenderer.sharedMaterial = waterMat;
+            waterRenderer.shadowCastingMode = ShadowCastingMode.Off;
 
             Armchair(root, new Vector3(-2.3f, 0f, -1.4f), 25f, furnitureMat);
             Armchair(root, new Vector3(2.6f, 0f, -0.9f), -35f, furnitureMat);
@@ -207,7 +228,8 @@ namespace ParfenovGames.WaterCaustics.Editor
             var volume = volumeGo.AddComponent<WaterCausticsVolume>();
             volume.mode = WaterCausticsVolume.Mode.Reflection;
             volume.lightSource = light;
-            volume.waterArea = water.GetComponent<Renderer>();
+            volume.waterArea = waterRenderer;
+            volume.patternOrigin = water.transform;
             volume.intensity = 8f;
             volume.additive = 1f;
             volume.modulate = 0.2f;
@@ -219,6 +241,31 @@ namespace ParfenovGames.WaterCaustics.Editor
             volume.maxBlur = 3f;
             volume.fadeDistance = 16f;
             volume.edgeFade = 0.03f;
+
+            // Pool bottom: the same light refracted down through the water. Same pattern origin = patterns line up.
+            var underwaterGo = new GameObject("Caustics Volume (Underwater)");
+            underwaterGo.transform.SetParent(root, false);
+            underwaterGo.transform.localPosition = new Vector3(0f, -0.7f, 3f);
+            underwaterGo.transform.localScale = new Vector3(12.4f, 1.2f, 5.4f);
+            var underwater = underwaterGo.AddComponent<WaterCausticsVolume>();
+            underwater.mode = WaterCausticsVolume.Mode.Underwater;
+            underwater.lightSource = light;
+            underwater.waterArea = waterRenderer;
+            underwater.patternOrigin = water.transform;
+            underwater.intensity = 4f;
+            underwater.additive = 0.4f;
+            underwater.modulate = 1.5f;
+            underwater.contrast = 1.6f;
+            underwater.tileSize = 2f;
+            underwater.spreadPerMeter = 0f;
+            underwater.focusDistance = 1f;
+            underwater.blurPerMeter = 0.8f;
+            underwater.maxBlur = 3f;
+            underwater.fadeDistance = 6f;
+            underwater.edgeFade = 0.02f;
+
+            // Ripples follow the same waves as the caustics.
+            water.AddComponent<WaterCausticsSurface>().volume = volume;
 
             // Camera and post-processing.
             var cameraGo = new GameObject("Main Camera") { tag = "MainCamera" };
