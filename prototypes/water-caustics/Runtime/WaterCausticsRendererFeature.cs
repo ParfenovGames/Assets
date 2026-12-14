@@ -76,6 +76,8 @@ namespace ParfenovGames.WaterCaustics
         static readonly int s_SpotParams = Shader.PropertyToID("_WC_SpotParams");
         static readonly int s_LightColor = Shader.PropertyToID("_WC_LightColor");
         static readonly int s_WaterArea = Shader.PropertyToID("_WC_WaterArea");
+        static readonly int s_GradientParams = Shader.PropertyToID("_WC_GradientParams");
+        static readonly int s_GradientTexture = Shader.PropertyToID("_WC_GradientTexture");
         static readonly int s_CausticsTexture = Shader.PropertyToID("_WC_CausticsTexture");
 
         sealed class PassData
@@ -227,7 +229,11 @@ namespace ParfenovGames.WaterCaustics
             block.SetVector(s_Params3, new Vector4(v.additive, v.modulate, shadows ? 1f : 0f, lightType));
             block.SetVector(s_LightVector, new Vector4(lightVector.x, lightVector.y, lightVector.z, center.x));
             block.SetVector(s_SpotDirection, new Vector4(spotDirection.x, spotDirection.y, spotDirection.z, center.z));
-            block.SetVector(s_LightColor, new Vector4(color.r, color.g, color.b, 0f));
+            block.SetVector(s_LightColor, new Vector4(color.r, color.g, color.b, (float)v.gradientMode));
+
+            Vector3 gradientCenter = v.GradientCenterPosition;
+            block.SetVector(s_GradientParams, new Vector4(gradientCenter.x, gradientCenter.y, gradientCenter.z, Mathf.Max(v.gradientRange, 0.01f)));
+            block.SetTexture(s_GradientTexture, v.gradientMode != WaterCausticsVolume.GradientMode.Off ? v.GradientTexture : Texture2D.whiteTexture);
 
             Vector4 area = Vector4.zero;
             if (v.waterArea != null)

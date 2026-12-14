@@ -55,6 +55,31 @@ namespace ParfenovGames.WaterCaustics
         [Tooltip("Lines vs. soft glow. Higher = darker cells, thinner lines.")]
         [Range(0.5f, 4f)] public float contrast = 1.6f;
 
+        [Header("Colour Gradient")]
+        [Tooltip("Off: one colour (light x tint).\n" +
+                 "Distance From Center: gradient start at Gradient Center, end at Gradient Range metres from it.\n" +
+                 "Brightness: dim cells take the start colour, bright lines the end colour (Gradient Range = line brightness).\n" +
+                 "Distance From Water: start at the water, end at Gradient Range metres from it.")]
+        public GradientMode gradientMode = GradientMode.Off;
+
+        [Tooltip("Multiplies the light colour and tint. With a coloured light, the colours mix: use a white light for exact gradient colours.")]
+        [GradientUsage(true)]
+        public Gradient colorGradient = DefaultGradient();
+
+        [Tooltip("Distance From Center: centre point. Empty: the centre of this volume.")]
+        public Transform gradientCenter;
+
+        [Tooltip("Where the gradient reaches its end colour: metres (distance modes) or caustics brightness (Brightness mode).")]
+        [Min(0.01f)] public float gradientRange = 5f;
+
+        public enum GradientMode
+        {
+            Off = 0,
+            DistanceFromCenter = 1,
+            Brightness = 2,
+            DistanceFromWater = 3,
+        }
+
         [Header("Pattern")]
         [Tooltip("Custom caustics texture (Repeat wrap, mip maps). Empty: the active Water Caustics Generator.")]
         public Texture texture;
@@ -83,8 +108,80 @@ namespace ParfenovGames.WaterCaustics
         static readonly List<WaterCausticsVolume> s_Active = new List<WaterCausticsVolume>();
         public static IReadOnlyList<WaterCausticsVolume> Active => s_Active;
 
-        void OnEnable() => s_Active.Add(this);
-        void OnDisable() => s_Active.Remove(this);
+        const int k_GradientWidth = 64;
+        Texture2D m_GradientTexture;
+        bool m_GradientDirty = true;
+
+        void OnEnable()
+        {
+            s_Active.Add(this);
+            m_GradientDirty = true;
+        }
+
+        void OnDisable()
+        {
+            s_Active.Remove(this);
+            if (m_GradientTexture != null)
+            {
+                if (Application.isPlaying)
+                    Destroy(m_GradientTexture);
+                else
+                    DestroyImmediate(m_GradientTexture);
+                m_GradientTexture = null;
+            }
+        }
+
+        void OnValidate() => m_GradientDirty = true;
+
+        /// <summary>Call after changing <see cref="colorGradient"/> from a script.</summary>
+        public void RefreshGradient() => m_GradientDirty = true;
+
+        public Texture GradientTexture
+        {
+            get
+            {
+                if (m_GradientTexture == null)
+                {
+                    m_GradientTexture = new Texture2D(k_GradientWidth, 1, TextureFormat.RGBAHalf, false, true)
+                    {
+                        name = "Water Caustics Gradient",
+                        wrapMode = TextureWrapMode.Clamp,
+                        filterMode = FilterMode.Bilinear,
+                        hideFlags = HideFlags.HideAndDontSave,
+                    };
+                    m_GradientDirty = true;
+                }
+
+                if (m_GradientDirty)
+                {
+                    var pixels = new Color[k_GradientWidth];
+                    for (int i = 0; i < k_GradientWidth; i++)
+                    {
+                        Color c = colorGradient != null ? colorGradient.Evaluate(i / (k_GradientWidth - 1f)) : Color.white;
+                        pixels[i] = c.linear;
+                    }
+                    m_GradientTexture.SetPixels(pixels);
+                    m_GradientTexture.Apply(false);
+                    m_GradientDirty = false;
+                }
+                return m_GradientTexture;
+            }
+        }
+
+        public Vector3 GradientCenterPosition => gradientCenter != null ? gradientCenter.position : transform.position;
+
+        static Gradient DefaultGradient()
+        {
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(1f, 0.45f, 0.08f), 0f), // orange
+                    new GradientColorKey(new Color(1f, 0.85f, 0.35f), 1f), // yellow
+                },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            return gradient;
+        }
 
         public float WaterHeight
         {

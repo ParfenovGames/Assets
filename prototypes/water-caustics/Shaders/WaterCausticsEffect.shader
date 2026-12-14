@@ -41,10 +41,13 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             float4 _WC_SpotDirection;// xyz: spot direction; w: volume centre z
             float4 _WC_SpotParams;   // cos outer, 1 / (cos inner - cos outer), range, water area on
             float4 _WC_WaterArea;    // world XZ rectangle of the water: min x, min z, max x, max z
-            float4 _WC_LightColor;   // rgb: light colour * intensity * tint
+            float4 _WC_LightColor;   // rgb: light colour * intensity * tint; w: gradient mode (0 off, 1 centre, 2 brightness, 3 water)
+            float4 _WC_GradientParams; // xyz: gradient centre, w: gradient range
 
             TEXTURE2D(_WC_CausticsTexture);
             SAMPLER(sampler_WC_CausticsTexture);
+            TEXTURE2D(_WC_GradientTexture);
+            SAMPLER(sampler_WC_GradientTexture);
 
             struct Attributes
             {
@@ -172,6 +175,21 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
                 float mip = min(abs(d - _WC_Params1.x) * _WC_Params1.y, _WC_Params1.z);
                 float3 caustics = SAMPLE_TEXTURE2D_LOD(_WC_CausticsTexture, sampler_WC_CausticsTexture, causticsUV, mip).rgb;
                 caustics = PositivePow(max(caustics, 0.0), _WC_Params0.w);
+
+                // Colour gradient (start colour at 0, end colour at Gradient Range).
+                float gradientMode = _WC_LightColor.w;
+                if (gradientMode > 0.5)
+                {
+                    float gradientValue;
+                    if (gradientMode < 1.5)
+                        gradientValue = distance(P, _WC_GradientParams.xyz);
+                    else if (gradientMode < 2.5)
+                        gradientValue = Luminance(caustics);
+                    else
+                        gradientValue = d;
+                    float g = saturate(gradientValue / _WC_GradientParams.w);
+                    caustics *= SAMPLE_TEXTURE2D_LOD(_WC_GradientTexture, sampler_WC_GradientTexture, float2(g, 0.5), 0).rgb;
+                }
 
                 // Receiver orientation.
                 float3 N = SampleSceneNormals(uv);
