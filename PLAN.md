@@ -201,6 +201,7 @@
 3. [ ] Параллельно пройтись по потоку D: топ категорий VFX / Shaders / Systems на Asset Store, найти слабых лидеров.
 4. [ ] Провести скоринг, выбрать топ-3.
 5. [ ] Прототипы и валидация, выбор ассета №1.
+   - В работе: **Water Caustics Effect** — [`ideas/water-caustics-effect.md`](ideas/water-caustics-effect.md), код в [`prototypes/water-caustics/`](prototypes/water-caustics/).
 
 ## Открытые вопросы
 
