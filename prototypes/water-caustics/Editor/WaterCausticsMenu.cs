@@ -16,6 +16,7 @@ namespace ParfenovGames.WaterCaustics.Editor
     {
         const string k_Menu = "Tools/Water Caustics/";
         const string k_Log = "Water Caustics: ";
+        const int k_WaterLayer = 4; // built-in "Water" layer
 
         // ---------------------------------------------------------------- renderer feature
 
@@ -165,7 +166,8 @@ namespace ParfenovGames.WaterCaustics.Editor
             var waterMat = new Material(Shader.Find("ParfenovGames/Water Caustics Surface")) { name = "Water" };
             waterMat.SetColor("_ShallowColor", new Color(0.05f, 0.11f, 0.11f));
             waterMat.SetColor("_DeepColor", new Color(0.004f, 0.008f, 0.01f));
-            waterMat.SetFloat("_Density", 0.9f);
+            waterMat.SetFloat("_Density", 0.6f);
+            waterMat.SetFloat("_Refraction", 0.06f);
             waterMat.SetFloat("_NormalStrength", 0.06f);
             var furnitureMat = MakeMaterial(lit, "Furniture", new Color(0.03f, 0.028f, 0.026f), 0.35f);
 
@@ -199,6 +201,24 @@ namespace ParfenovGames.WaterCaustics.Editor
             var waterRenderer = water.GetComponent<Renderer>();
             waterRenderer.sharedMaterial = waterMat;
             waterRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            water.layer = k_WaterLayer;
+
+            // Live reflections of the glowing walls and ceiling in the water. The probe skips the water itself.
+            var probeGo = new GameObject("Reflection Probe");
+            probeGo.transform.SetParent(root, false);
+            probeGo.transform.localPosition = new Vector3(0f, 1f, 0f);
+            var probe = probeGo.AddComponent<ReflectionProbe>();
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+            probe.resolution = 128;
+            probe.hdr = true;
+            probe.boxProjection = true;
+            probe.size = new Vector3(14f, 6.3f, 12f);
+            probe.center = new Vector3(0f, 0.85f, 0f);
+            probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+            probe.backgroundColor = Color.black;
+            probe.cullingMask = ~(1 << k_WaterLayer);
 
             Armchair(root, new Vector3(-2.3f, 0f, -1.4f), 25f, furnitureMat);
             Armchair(root, new Vector3(2.6f, 0f, -0.9f), -35f, furnitureMat);
@@ -274,7 +294,10 @@ namespace ParfenovGames.WaterCaustics.Editor
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = Color.black;
             camera.fieldOfView = 60f;
-            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+            var cameraData = camera.GetUniversalAdditionalCameraData();
+            cameraData.renderPostProcessing = true;
+            cameraData.requiresDepthOption = CameraOverrideOption.On;
+            cameraData.requiresColorOption = CameraOverrideOption.On; // Opaque Texture for the water refraction
 
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             profile.name = "Amber Room Post";

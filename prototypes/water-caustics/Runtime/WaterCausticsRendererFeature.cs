@@ -16,8 +16,9 @@ namespace ParfenovGames.WaterCaustics
         [SerializeField, Tooltip("Hidden/ParfenovGames/WaterCausticsEffect. Filled in automatically.")]
         Shader shader;
 
-        [SerializeField, Tooltip("Before Rendering Transparents: water surfaces and particles draw over the caustics.")]
-        RenderPassEvent injectionPoint = RenderPassEvent.BeforeRenderingTransparents;
+        [SerializeField, Tooltip("Between After Rendering Opaques and Before Rendering Transparents. " +
+                                 "The default (before the skybox) puts the caustics into the Opaque Texture, so refractive water sees them.")]
+        RenderPassEvent injectionPoint = RenderPassEvent.BeforeRenderingSkybox;
 
         [SerializeField]
         bool applyInSceneView = true;
@@ -45,12 +46,15 @@ namespace ParfenovGames.WaterCaustics
             if (m_Pass == null || WaterCausticsVolume.Active.Count == 0)
                 return;
 
-            // The opaque colour copy (used by "modulate") exists only after the skybox.
-            m_Pass.renderPassEvent = injectionPoint < RenderPassEvent.BeforeRenderingTransparents
-                ? RenderPassEvent.BeforeRenderingTransparents
-                : injectionPoint;
+            // Needs the depth and normals of the opaques; must finish before transparents.
+            if (injectionPoint < RenderPassEvent.AfterRenderingOpaques)
+                m_Pass.renderPassEvent = RenderPassEvent.AfterRenderingOpaques;
+            else if (injectionPoint > RenderPassEvent.BeforeRenderingTransparents)
+                m_Pass.renderPassEvent = RenderPassEvent.BeforeRenderingTransparents;
+            else
+                m_Pass.renderPassEvent = injectionPoint;
             m_Pass.applyInSceneView = applyInSceneView;
-            m_Pass.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal | ScriptableRenderPassInput.Color);
+            m_Pass.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal);
             renderer.EnqueuePass(m_Pass);
         }
 
@@ -86,13 +90,20 @@ namespace ParfenovGames.WaterCaustics
             public Mesh mesh;
             public readonly List<Matrix4x4> matrices = new List<Matrix4x4>();
             public readonly List<MaterialPropertyBlock> blocks = new List<MaterialPropertyBlock>();
+            public readonly List<int> passes = new List<int>();
         }
+
+        const int k_ModulatePass = 0;
+        const int k_AdditivePass = 1;
 
         readonly Material m_Material;
         readonly List<MaterialPropertyBlock> m_BlockPool = new List<MaterialPropertyBlock>();
         readonly Plane[] m_FrustumPlanes = new Plane[6];
         readonly List<Matrix4x4> m_VisibleMatrices = new List<Matrix4x4>();
         readonly List<MaterialPropertyBlock> m_VisibleBlocks = new List<MaterialPropertyBlock>();
+        readonly List<int> m_VisiblePasses = new List<int>();
+        readonly List<(WaterCausticsVolume volume, MaterialPropertyBlock block)> m_VisibleVolumes = new List<(WaterCausticsVolume, MaterialPropertyBlock)>();
+        int m_BlocksUsed;
         Mesh m_Cube;
         public bool applyInSceneView = true;
 
@@ -107,8 +118,8 @@ namespace ParfenovGames.WaterCaustics
         {
             var cameraData = frameData.Get<UniversalCameraData>();
             var cameraType = cameraData.cameraType;
-            if (cameraType == CameraType.Preview || cameraType == CameraType.Reflection)
-                return;
+            if (cameraType == CameraType.Preview)
+                return; // reflection probes / planar reflections keep the caustics
             if (cameraType == CameraType.SceneView && !applyInSceneView)
                 return;
 
@@ -124,6 +135,9 @@ namespace ParfenovGames.WaterCaustics
 
             m_VisibleMatrices.Clear();
             m_VisibleBlocks.Clear();
+            m_VisiblePasses.Clear();
+            m_VisibleVolumes.Clear();
+            m_BlocksUsed = 0;
             var volumes = WaterCausticsVolume.Active;
             for (int i = 0; i < volumes.Count; i++)
             {
@@ -131,12 +145,28 @@ namespace ParfenovGames.WaterCaustics
                 if (!GeometryUtility.TestPlanesAABB(m_FrustumPlanes, volume.WorldBounds))
                     continue;
 
-                var block = GetBlock(m_VisibleBlocks.Count);
+                var block = GetBlock(m_BlocksUsed);
                 if (!Fill(volume, block, fallback))
                     continue;
+                m_BlocksUsed++;
 
-                m_VisibleMatrices.Add(volume.transform.localToWorldMatrix);
-                m_VisibleBlocks.Add(block);
+                if (volume.modulate > 0f || volume.additive > 0f)
+                    m_VisibleVolumes.Add((volume, block));
+            }
+
+            // Every Modulate draw first (scales the lit scene), then every Additive draw (light on top),
+            // so overlapping volumes do not scale each other's added light.
+            for (int pass = k_ModulatePass; pass <= k_AdditivePass; pass++)
+            {
+                foreach (var (volume, block) in m_VisibleVolumes)
+                {
+                    float amount = pass == k_ModulatePass ? volume.modulate : volume.additive;
+                    if (amount <= 0f)
+                        continue;
+                    m_VisibleMatrices.Add(volume.transform.localToWorldMatrix);
+                    m_VisibleBlocks.Add(block);
+                    m_VisiblePasses.Add(pass);
+                }
             }
 
             if (m_VisibleMatrices.Count == 0)
@@ -150,20 +180,20 @@ namespace ParfenovGames.WaterCaustics
                 passData.matrices.AddRange(m_VisibleMatrices);
                 passData.blocks.Clear();
                 passData.blocks.AddRange(m_VisibleBlocks);
+                passData.passes.Clear();
+                passData.passes.AddRange(m_VisiblePasses);
 
                 builder.SetRenderAttachment(resourceData.activeColorTexture, 0, AccessFlags.ReadWrite);
                 builder.UseTexture(resourceData.cameraDepthTexture);
                 if (resourceData.cameraNormalsTexture.IsValid())
                     builder.UseTexture(resourceData.cameraNormalsTexture);
-                if (resourceData.cameraOpaqueTexture.IsValid())
-                    builder.UseTexture(resourceData.cameraOpaqueTexture);
                 builder.UseAllGlobalTextures(true); // main light shadow map
                 builder.AllowPassCulling(false);
 
                 builder.SetRenderFunc(static (PassData data, RasterGraphContext context) =>
                 {
                     for (int i = 0; i < data.matrices.Count; i++)
-                        context.cmd.DrawMesh(data.mesh, data.matrices[i], data.material, 0, 0, data.blocks[i]);
+                        context.cmd.DrawMesh(data.mesh, data.matrices[i], data.material, 0, data.passes[i], data.blocks[i]);
                 });
             }
         }

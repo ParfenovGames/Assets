@@ -1,6 +1,8 @@
 // Water Caustics Surface: light-weight water surface for demos and simple pools (not a water system).
 // Ripple normals come from the same procedural waves as the Water Caustics Generator, so the waves on the
-// surface and the caustics they cast move together. Transparent, depth-based colour, URP lights and reflections.
+// surface and the caustics they cast move together. Refraction of what is below (Opaque Texture, caustics
+// included), depth-based colour, reflections (probes) and highlights of all URP lights.
+// Needs Depth Texture and Opaque Texture (URP Asset or camera).
 // Water Caustics Surface (component) sets _SurfaceParams from a volume; without it the material value is used.
 Shader "ParfenovGames/Water Caustics Surface"
 {
@@ -10,6 +12,7 @@ Shader "ParfenovGames/Water Caustics Surface"
         _ShallowColor("Shallow Colour", Color) = (0.10, 0.35, 0.40, 1)
         _DeepColor("Deep Colour", Color) = (0.01, 0.04, 0.06, 1)
         _Density("Density", Range(0, 10)) = 1.0
+        _Refraction("Refraction", Range(0, 0.3)) = 0.06
 
         [Header(Surface)]
         _Smoothness("Smoothness", Range(0, 1)) = 0.95
@@ -27,7 +30,7 @@ Shader "ParfenovGames/Water Caustics Surface"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
-            Blend One OneMinusSrcAlpha // premultiplied: reflections add, body covers by depth
+            Blend Off // refraction composites the scene behind itself
             ZWrite Off
             Cull Back
 
@@ -42,6 +45,7 @@ Shader "ParfenovGames/Water Caustics Surface"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             #pragma multi_compile_fog
 
             #define _SURFACE_TYPE_TRANSPARENT 1
@@ -49,6 +53,7 @@ Shader "ParfenovGames/Water Caustics Surface"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 
             #define WC_MAX_WAVES 64
 
@@ -56,6 +61,7 @@ Shader "ParfenovGames/Water Caustics Surface"
                 half4 _ShallowColor;
                 half4 _DeepColor;
                 half _Density;
+                half _Refraction;
                 half _Smoothness;
                 half _NormalStrength;
                 float4 _SurfaceParams;
@@ -139,23 +145,32 @@ Shader "ParfenovGames/Water Caustics Surface"
                 surfaceData.alpha = 1;
                 half3 reflection = UniversalFragmentPBR(inputData, surfaceData).rgb;
 
-                // Body: how much water lies between the surface and what is behind it.
-                float sceneDepth = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
+                // What is below the surface, bent by the ripples. Ignore offsets that land on objects in front.
                 float surfaceDepth = LinearEyeDepth(positionWS, UNITY_MATRIX_V);
-                float thickness = max(sceneDepth - surfaceDepth, 0.0);
-                half bodyAlpha = 1.0 - exp(-thickness * _Density);
+                float2 refractedUV = screenUV + slope * _Refraction;
+                float refractedDepth = LinearEyeDepth(SampleSceneDepth(refractedUV), _ZBufferParams);
+                if (refractedDepth < surfaceDepth)
+                {
+                    refractedUV = screenUV;
+                    refractedDepth = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
+                }
+                float thickness = max(refractedDepth - surfaceDepth, 0.0);
+                half3 below = SampleSceneColor(refractedUV);
 
+                // Water body: light is absorbed with depth and replaced by the water colour.
+                half transmittance = exp(-thickness * _Density);
                 Light mainLight = GetMainLight();
                 half3 bodyLight = SampleSH(half3(0, 1, 0)) + mainLight.color * saturate(mainLight.direction.y);
-                half3 bodyColor = lerp(_ShallowColor.rgb, _DeepColor.rgb, bodyAlpha) * bodyLight;
+                half3 bodyColor = lerp(_ShallowColor.rgb, _DeepColor.rgb, 1.0 - transmittance) * bodyLight;
+                half3 transmitted = below * transmittance + bodyColor * (1.0 - transmittance);
 
-                // Fresnel: grazing angles show the reflection, not the bottom.
-                half fresnel = 0.02 + 0.98 * Pow4(1.0 - saturate(dot(normalWS, viewDirWS))) * (1.0 - saturate(dot(normalWS, viewDirWS)));
-                half alpha = 1.0 - (1.0 - bodyAlpha) * (1.0 - fresnel);
+                // Fresnel: grazing angles show the reflection, not the bottom (reflection is already weighted).
+                half NdotV = saturate(dot(normalWS, viewDirWS));
+                half fresnel = 0.02 + 0.98 * Pow4(1.0 - NdotV) * (1.0 - NdotV);
 
-                half3 color = reflection + bodyColor * bodyAlpha;
+                half3 color = transmitted * (1.0 - fresnel) + reflection;
                 color = MixFog(color, inputData.fogCoord);
-                return half4(color, alpha);
+                return half4(color, 1.0);
             }
             ENDHLSL
         }
