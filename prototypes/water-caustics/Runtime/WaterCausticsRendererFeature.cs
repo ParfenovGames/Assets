@@ -23,11 +23,22 @@ namespace ParfenovGames.WaterCaustics
         [SerializeField]
         bool applyInSceneView = true;
 
+        [SerializeField, HideInInspector]
+        int version;
+
         Material m_Material;
         WaterCausticsPass m_Pass;
 
         public override void Create()
         {
+            // v0 defaulted to Before Rendering Transparents; v1 draws before the opaque copy (water refraction sees caustics).
+            if (version < 1)
+            {
+                if (injectionPoint == RenderPassEvent.BeforeRenderingTransparents)
+                    injectionPoint = RenderPassEvent.BeforeRenderingSkybox;
+                version = 1;
+            }
+
             if (shader == null)
                 shader = Shader.Find(WaterCausticsPass.ShaderName);
 
