@@ -33,7 +33,8 @@ namespace ParfenovGames.WaterCaustics
         [Tooltip("Directional, point or spot light. Empty: scene Sun (Lighting window) or the brightest directional light.")]
         public Light lightSource;
 
-        [Tooltip("Caustics only where the water surface is lit (main directional light shadows).")]
+        [Tooltip("Caustics only where the water surface is lit: shadows of the main directional light, " +
+                 "or of a point / spot light with shadows on (URP Asset: Additional Lights > Cast Shadows).")]
         public bool useShadows = true;
 
         [Tooltip("Receivers facing away from the incoming light get less caustics. 0 = ignore surface orientation.")]
@@ -41,6 +42,13 @@ namespace ParfenovGames.WaterCaustics
 
         [Tooltip("Reflection: weight by Fresnel reflectance of water (grazing light reflects more). Raise Intensity to compensate.")]
         [Range(0f, 1f)] public float fresnel = 0f;
+
+        [Header("Receivers")]
+        [Tooltip("Only objects on these layers receive caustics. Objects on other layers (characters, props) are skipped.")]
+        public LayerMask receiverLayers = ~0;
+
+        [Tooltip("Strength on transparent materials that use the Water Caustics function (Shader Graph node / WaterCaustics.hlsl). 0 = off.")]
+        [Min(0f)] public float transparentIntensity = 1f;
 
         [Header("Look")]
         [ColorUsage(false, true)] public Color tint = Color.white;
@@ -111,8 +119,9 @@ namespace ParfenovGames.WaterCaustics
         static readonly List<WaterCausticsVolume> s_Active = new List<WaterCausticsVolume>();
         public static IReadOnlyList<WaterCausticsVolume> Active => s_Active;
 
-        const int k_GradientWidth = 64;
-        Texture2D m_GradientTexture;
+        /// <summary>Texels per gradient row; matches WC_GRADIENT_WIDTH in WaterCaustics.hlsl.</summary>
+        public const int GradientWidth = 64;
+        readonly Color[] m_GradientPixels = new Color[GradientWidth];
         bool m_GradientDirty = true;
 
         void OnEnable()
@@ -121,53 +130,28 @@ namespace ParfenovGames.WaterCaustics
             m_GradientDirty = true;
         }
 
-        void OnDisable()
-        {
-            s_Active.Remove(this);
-            if (m_GradientTexture != null)
-            {
-                if (Application.isPlaying)
-                    Destroy(m_GradientTexture);
-                else
-                    DestroyImmediate(m_GradientTexture);
-                m_GradientTexture = null;
-            }
-        }
+        void OnDisable() => s_Active.Remove(this);
 
         void OnValidate() => m_GradientDirty = true;
 
         /// <summary>Call after changing <see cref="colorGradient"/> from a script.</summary>
         public void RefreshGradient() => m_GradientDirty = true;
 
-        public Texture GradientTexture
+        /// <summary>Colour Gradient as linear colours (used by the shader only when Gradient Mode is not Off).</summary>
+        public Color[] GradientPixels
         {
             get
             {
-                if (m_GradientTexture == null)
-                {
-                    m_GradientTexture = new Texture2D(k_GradientWidth, 1, TextureFormat.RGBAHalf, false, true)
-                    {
-                        name = "Water Caustics Gradient",
-                        wrapMode = TextureWrapMode.Clamp,
-                        filterMode = FilterMode.Bilinear,
-                        hideFlags = HideFlags.HideAndDontSave,
-                    };
-                    m_GradientDirty = true;
-                }
-
                 if (m_GradientDirty)
                 {
-                    var pixels = new Color[k_GradientWidth];
-                    for (int i = 0; i < k_GradientWidth; i++)
+                    for (int i = 0; i < GradientWidth; i++)
                     {
-                        Color c = colorGradient != null ? colorGradient.Evaluate(i / (k_GradientWidth - 1f)) : Color.white;
-                        pixels[i] = c.linear;
+                        Color c = colorGradient != null ? colorGradient.Evaluate(i / (GradientWidth - 1f)).linear : Color.white;
+                        m_GradientPixels[i] = c;
                     }
-                    m_GradientTexture.SetPixels(pixels);
-                    m_GradientTexture.Apply(false);
                     m_GradientDirty = false;
                 }
-                return m_GradientTexture;
+                return m_GradientPixels;
             }
         }
 
