@@ -9,6 +9,7 @@ namespace ParfenovGames.WaterCaustics.Editor
 {
     /// <summary>
     /// Tools > Water Caustics > Add Renderer Feature        - adds the feature to every URP renderer in use.
+    /// Tools > Water Caustics > Setup Check                 - project / scene checks with one-click fixes.
     /// Tools > Water Caustics > Create Demo Scene (Amber Room) - new scene: dark room, pool, reflected caustics.
     /// GameObject > Water Caustics > Underwater / Reflection Volume - volume (+ generator if the scene has none).
     /// </summary>
@@ -23,76 +24,8 @@ namespace ParfenovGames.WaterCaustics.Editor
         [MenuItem(k_Menu + "Add Renderer Feature", false, 10)]
         static void AddRendererFeatureMenu()
         {
-            int added = AddFeatureToAllRenderers();
+            int added = WaterCausticsSetup.AddFeatureToAllRenderers();
             Debug.Log(k_Log + (added > 0 ? $"feature added to {added} renderer(s)." : "every URP renderer already has the feature."));
-        }
-
-        static int AddFeatureToAllRenderers()
-        {
-            var pipelines = new HashSet<UniversalRenderPipelineAsset>();
-            if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset defaultAsset)
-                pipelines.Add(defaultAsset);
-            for (int i = 0; i < QualitySettings.count; i++)
-            {
-                if (QualitySettings.GetRenderPipelineAssetAt(i) is UniversalRenderPipelineAsset qualityAsset)
-                    pipelines.Add(qualityAsset);
-            }
-
-            if (pipelines.Count == 0)
-            {
-                Debug.LogWarning(k_Log + "no URP asset found in Graphics or Quality settings.");
-                return 0;
-            }
-
-            var renderers = new HashSet<ScriptableRendererData>();
-            foreach (var pipeline in pipelines)
-            {
-                var list = new SerializedObject(pipeline).FindProperty("m_RendererDataList");
-                for (int i = 0; i < list.arraySize; i++)
-                {
-                    if (list.GetArrayElementAtIndex(i).objectReferenceValue is ScriptableRendererData data)
-                        renderers.Add(data);
-                }
-            }
-
-            int added = 0;
-            foreach (var data in renderers)
-            {
-                if (AddFeature(data))
-                    added++;
-            }
-            AssetDatabase.SaveAssets();
-            return added;
-        }
-
-        // Mirrors what the URP renderer inspector does on "Add Renderer Feature".
-        static bool AddFeature(ScriptableRendererData data)
-        {
-            foreach (var existing in data.rendererFeatures)
-            {
-                if (existing is WaterCausticsRendererFeature)
-                    return false;
-            }
-
-            var feature = ScriptableObject.CreateInstance<WaterCausticsRendererFeature>();
-            feature.name = "WaterCaustics";
-            AssetDatabase.AddObjectToAsset(feature, data);
-            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long localId);
-
-            var so = new SerializedObject(data);
-            var features = so.FindProperty("m_RendererFeatures");
-            var map = so.FindProperty("m_RendererFeatureMap");
-
-            features.arraySize++;
-            features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = feature;
-            map.arraySize++;
-            map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
-            so.ApplyModifiedProperties();
-
-            data.SetDirty();
-            EditorUtility.SetDirty(data);
-            Debug.Log(k_Log + $"added the feature to {AssetDatabase.GetAssetPath(data)}", data);
-            return true;
         }
 
         // ---------------------------------------------------------------- volumes
@@ -107,7 +40,7 @@ namespace ParfenovGames.WaterCaustics.Editor
 
         static void CreateVolume(MenuCommand command, WaterCausticsVolume.Mode mode, Vector3 size)
         {
-            AddFeatureToAllRenderers();
+            WaterCausticsSetup.AddFeatureToAllRenderers(quiet: true);
             EnsureGenerator();
 
             var go = new GameObject(mode == WaterCausticsVolume.Mode.Underwater ? "Caustics Volume (Underwater)" : "Caustics Volume (Reflection)");
@@ -115,17 +48,17 @@ namespace ParfenovGames.WaterCaustics.Editor
             go.transform.localScale = size;
             var volume = go.AddComponent<WaterCausticsVolume>();
             volume.mode = mode;
-            if (mode == WaterCausticsVolume.Mode.Reflection)
-            {
-                volume.additive = 1f;
-                volume.modulate = 0.3f;
-                volume.focusDistance = 3f;
-                volume.spreadPerMeter = 0.12f;
-            }
+            WaterCausticsSetup.ApplyPreset(volume, mode == WaterCausticsVolume.Mode.Underwater
+                ? WaterCausticsSetup.Preset.PoolDay
+                : WaterCausticsSetup.Preset.OutdoorReflection);
 
             Undo.RegisterCreatedObjectUndo(go, "Create Water Caustics Volume");
+            WaterCausticsSetup.AutoSetup(volume);
             Selection.activeGameObject = go;
         }
+
+        [MenuItem(k_Menu + "Setup Check", false, 11)]
+        static void OpenSetupCheck() => WaterCausticsSetupWindow.Open();
 
         static WaterCausticsGenerator EnsureGenerator()
         {
@@ -147,7 +80,7 @@ namespace ParfenovGames.WaterCaustics.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
-            AddFeatureToAllRenderers();
+            WaterCausticsSetup.AddFeatureToAllRenderers(quiet: true);
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // Almost no light except the caustics.

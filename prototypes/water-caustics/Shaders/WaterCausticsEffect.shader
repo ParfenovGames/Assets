@@ -70,6 +70,11 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             float3 light = WC_VolumeLight((int)_WC_VolumeIndex, P, N, TEXTURE2D_ARGS(_WC_CausticsTexture, sampler_WC_CausticsTexture));
             if (all(light <= 0.0))
                 discard;
+
+            // The scene behind is already fogged: fade the caustics the same way (underwater fog, haze).
+        #if defined(FOG_LINEAR) || defined(FOG_EXP) || defined(FOG_EXP2)
+            light *= ComputeFogIntensity(ComputeFogFactor(TransformWorldToHClip(P).z));
+        #endif
             return light;
         }
         ENDHLSL
@@ -88,6 +93,7 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fog
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
@@ -112,6 +118,7 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fog
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
@@ -142,6 +149,7 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fog
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
@@ -172,6 +180,7 @@ Shader "Hidden/ParfenovGames/WaterCausticsEffect"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fog
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 

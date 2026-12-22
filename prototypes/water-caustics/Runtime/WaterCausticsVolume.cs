@@ -116,6 +116,21 @@ namespace ParfenovGames.WaterCaustics
         [Tooltip("Soft fade near the box faces (fraction of the box).")]
         [Range(0f, 1f)] public float edgeFade = 0.1f;
 
+        [SerializeField, HideInInspector, Tooltip("False on the prefab: the editor fits a freshly placed volume to the nearest water once.")]
+        bool autoSetupDone = true;
+
+        /// <summary>Editor: false until the volume has been fitted to the water after placement.</summary>
+        public bool AutoSetupDone
+        {
+            get => autoSetupDone;
+            set => autoSetupDone = value;
+        }
+
+#if UNITY_EDITOR
+        /// <summary>Editor hook: a volume was enabled (auto setup, renderer feature check).</summary>
+        public static event System.Action<WaterCausticsVolume> EditorEnabled;
+#endif
+
         static readonly List<WaterCausticsVolume> s_Active = new List<WaterCausticsVolume>();
         public static IReadOnlyList<WaterCausticsVolume> Active => s_Active;
 
@@ -128,6 +143,9 @@ namespace ParfenovGames.WaterCaustics
         {
             s_Active.Add(this);
             m_GradientDirty = true;
+#if UNITY_EDITOR
+            EditorEnabled?.Invoke(this);
+#endif
         }
 
         void OnDisable() => s_Active.Remove(this);

@@ -3,6 +3,7 @@
     "rootNamespace": "ParfenovGames.WaterCaustics.Editor",
     "references": [
         "ParfenovGames.WaterCaustics",
+        "ParfenovGames.WaterCaustics.Demo",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"
     ],

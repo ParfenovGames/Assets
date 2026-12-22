@@ -93,7 +93,8 @@ namespace ParfenovGames.WaterCaustics
         void OnEnable()
         {
             s_Enabled.Add(this);
-            Active = this;
+            if (Active == null)
+                Active = this; // the first generator stays in charge; extra ones (from prefabs) stay idle
             m_WaveHash = 0;
             m_Dirty = true;
             RenderPipelineManager.beginContextRendering += OnBeginContextRendering;
@@ -110,7 +111,7 @@ namespace ParfenovGames.WaterCaustics
 #endif
             s_Enabled.Remove(this);
             if (Active == this)
-                Active = s_Enabled.Count > 0 ? s_Enabled[s_Enabled.Count - 1] : null;
+                Active = s_Enabled.Count > 0 ? s_Enabled[0] : null;
 
             if (m_Texture != null)
             {
@@ -141,6 +142,10 @@ namespace ParfenovGames.WaterCaustics
 
         void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
         {
+            // Several generators in a scene (e.g. two prefabs): only the active one renders.
+            if (Active != this)
+                return;
+
             double time;
             if (Application.isPlaying)
                 time = Time.timeAsDouble;

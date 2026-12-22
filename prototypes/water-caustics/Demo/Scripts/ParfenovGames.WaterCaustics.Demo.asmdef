@@ -1,0 +1,16 @@
+{
+    "name": "ParfenovGames.WaterCaustics.Demo",
+    "rootNamespace": "ParfenovGames.WaterCaustics.Demo",
+    "references": [
+        "ParfenovGames.WaterCaustics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
